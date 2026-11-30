@@ -215,16 +215,24 @@ def expand_coords(coords, x_frac, y_frac):
 
 
 def expand_axes_to_fit(coords, ax, transform):
-    max_x, max_y = np.max(transform.inverted().transform(coords[:, [1, 3]]), axis=0)
-    min_x, min_y = np.min(transform.inverted().transform(coords[:, [0, 2]]), axis=0)
-    if min_x < ax.get_xlim()[0]:
-        ax.set_xlim(xmin=min_x)
-    if min_y < ax.get_ylim()[0]:
-        ax.set_ylim(ymin=min_y)
-    if max_x > ax.get_xlim()[1]:
-        ax.set_xlim(xmax=max_x)
-    if max_y > ax.get_ylim()[1]:
-        ax.set_ylim(ymax=max_y)
+    inverse = transform.inverted()
+    corners = inverse.transform(np.vstack([coords[:, [0, 2]], coords[:, [1, 3]]]))
+    min_x, min_y = np.min(corners, axis=0)
+    max_x, max_y = np.max(corners, axis=0)
+
+    xlim = ax.get_xlim()
+    expanded_xlim = (min(*xlim, min_x), max(*xlim, max_x))
+    if ax.xaxis_inverted():
+        expanded_xlim = expanded_xlim[::-1]
+    if expanded_xlim != xlim:
+        ax.set_xlim(expanded_xlim)
+
+    ylim = ax.get_ylim()
+    expanded_ylim = (min(*ylim, min_y), max(*ylim, max_y))
+    if ax.yaxis_inverted():
+        expanded_ylim = expanded_ylim[::-1]
+    if expanded_ylim != ylim:
+        ax.set_ylim(expanded_ylim)
 
 
 def apply_shifts(coords, shifts_x, shifts_y):
