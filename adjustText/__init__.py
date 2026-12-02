@@ -156,8 +156,7 @@ def get_2d_coordinates(objs, ax):
     return coords
 
 
-def get_shifts_texts(coords):
-    N = coords.shape[0]
+def _text_overlap_pairs(coords):
     xoverlaps = overlap_intervals(
         coords[:, 0], coords[:, 1], coords[:, 0], coords[:, 1]
     )
@@ -166,7 +165,12 @@ def get_shifts_texts(coords):
         coords[:, 2], coords[:, 3], coords[:, 2], coords[:, 3]
     )
     yoverlaps = yoverlaps[yoverlaps[:, 0] != yoverlaps[:, 1]]
-    overlaps = yoverlaps[(yoverlaps[:, None] == xoverlaps).all(-1).any(-1)]
+    return yoverlaps[(yoverlaps[:, None] == xoverlaps).all(-1).any(-1)]
+
+
+def get_shifts_texts(coords):
+    N = coords.shape[0]
+    overlaps = _text_overlap_pairs(coords)
     if len(overlaps) == 0:
         return np.zeros((coords.shape[0])), np.zeros((coords.shape[0]))
     diff = coords[overlaps[:, 1]] - coords[overlaps[:, 0]]
@@ -247,7 +251,18 @@ def force_into_bbox(coords, bbox):
     return apply_shifts(coords, -dx, -dy)
 
 
-def random_shifts(coords, only_move="xy"):
+def _constrained_random_shift(rng, axis, only_move):
+    if axis not in only_move:
+        return 0.0
+    shift = (rng.random() - 0.5) * 2
+    if f"{axis}+" in only_move:
+        return float(np.abs(shift))
+    if f"{axis}-" in only_move:
+        return float(-np.abs(shift))
+    return float(shift)
+
+
+def random_shifts(coords, only_move="xy", expand=(1.0, 1.0)):
     # logger.debug(f"Random shifts with max_move: {max_move}")
     mids = np.hstack(
         [
@@ -260,28 +275,40 @@ def random_shifts(coords, only_move="xy"):
     unq, count = np.unique(mids, axis=0, return_counts=True)
     repeated_groups = unq[count > 1]
 
-    if len(repeated_groups) == 0:
-        return coords
-    
     rng = np.random.default_rng(42)
+    shifted = set()
     for repeated_group in repeated_groups:
         repeated_idx = np.argwhere(np.all(mids == repeated_group, axis=1)).flatten()
         logger.debug(f"Repeating group: {repeated_group}, idx: {repeated_idx}")
         for idx in repeated_idx:
-            shifts = (rng.random(2) - 0.5) * 2
-            if "x" not in only_move:
-                shifts[0] = 0
-            elif "x+" in only_move:
-                shifts[0] = np.abs(shifts[0])
-            elif "x-" in only_move:
-                shifts[0] = -np.abs(shifts[0])
-            if "y" not in only_move:
-                shifts[1] = 0
-            elif "y+" in only_move:
-                shifts[1] = np.abs(shifts[1])
-            elif "y-" in only_move:
-                shifts[1] = -np.abs(shifts[1])
-            coords[idx] += np.asarray([shifts[0], shifts[0], shifts[1], shifts[1]])
+            dx = _constrained_random_shift(rng, "x", only_move)
+            dy = _constrained_random_shift(rng, "y", only_move)
+            coords[idx] += np.asarray([dx, dx, dy, dy])
+            shifted.add(int(idx))
+
+    exp_coords = expand_coords(coords, expand[0], expand[1])
+    overlaps = _text_overlap_pairs(exp_coords)
+
+    if len(overlaps) > 0:
+        if "y" in only_move:
+            same_y = np.isclose(
+                mids[overlaps[:, 0], 1], mids[overlaps[:, 1], 1], rtol=0, atol=1e-9
+            )
+            for idx in np.unique(overlaps[same_y].flatten()):
+                if int(idx) in shifted:
+                    continue
+                dy = _constrained_random_shift(rng, "y", only_move)
+                coords[idx] += np.asarray([0.0, 0.0, dy, dy])
+        if "x" in only_move:
+            same_x = np.isclose(
+                mids[overlaps[:, 0], 0], mids[overlaps[:, 1], 0], rtol=0, atol=1e-9
+            )
+            for idx in np.unique(overlaps[same_x].flatten()):
+                if int(idx) in shifted:
+                    continue
+                dx = _constrained_random_shift(rng, "x", only_move)
+                coords[idx] += np.asarray([dx, dx, 0.0, 0.0])
+
     return coords
 
 
@@ -328,7 +355,7 @@ def iterate(
     bbox_to_contain=False,
     only_move={"text": "xy", "static": "xy", "explode": "xy", "pull": "xy"},
 ):
-    coords = random_shifts(coords, only_move.get("explode", "xy"))
+    coords = random_shifts(coords, only_move.get("explode", "xy"), expand=expand)
     text_shifts_x, text_shifts_y = get_shifts_texts(
         expand_coords(coords, expand[0], expand[1])
     )
