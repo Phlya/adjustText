@@ -99,7 +99,7 @@ def get_bboxes_pathcollection(sc, ax):
             result = get_path_collection_extents(
                 transform.frozen(), [p], [t], [o], transOffset.frozen()
             )
-            bboxes.append(result.transformed(ax.transData.inverted()))
+            bboxes.append(result)
 
     return bboxes
 
@@ -128,11 +128,6 @@ def get_bboxes(objs, r=None, expand=(1, 1), ax=None):
     ax = ax or plt.gca()
     r = r or get_renderer(ax.get_figure())
     try:
-        objs = [i.get_bbox() for i in objs]
-    except (AttributeError, TypeError):
-        pass
-
-    try:
         return [i.get_window_extent(r).expanded(*expand) for i in objs]
     except (AttributeError, TypeError):
         try:
@@ -146,6 +141,8 @@ def get_bboxes(objs, r=None, expand=(1, 1), ax=None):
 
 def get_2d_coordinates(objs, ax):
     bboxes = get_bboxes(objs, get_renderer(ax.get_figure()), (1.0, 1.0), ax)
+    if not bboxes:
+        return np.empty((0, 4))
     xs = [
         (ax.convert_xunits(bbox.xmin), ax.convert_yunits(bbox.xmax)) for bbox in bboxes
     ]
@@ -656,8 +653,13 @@ def adjust_text(
         obj_coords = np.empty((0, 4))
     else:
         obj_coords = get_2d_coordinates(objects, ax)
-        obj_coords[:, [0, 2]] = transform.transform(obj_coords[:, [0, 2]])
-        obj_coords[:, [1, 3]] = transform.transform(obj_coords[:, [1, 3]])
+        if (
+            obj_coords.shape[0] > 0
+            and not isinstance(objects, matplotlib.collections.Collection)
+            and all(isinstance(obj, matplotlib.transforms.BboxBase) for obj in objects)
+        ):
+            obj_coords[:, [0, 2]] = transform.transform(obj_coords[:, [0, 2]])
+            obj_coords[:, [1, 3]] = transform.transform(obj_coords[:, [1, 3]])
     static_coords = np.vstack([point_coords[:, [0, 0, 1, 1]], obj_coords])
 
     if isinstance(max_move, float) or isinstance(max_move, int):
