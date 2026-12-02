@@ -71,9 +71,15 @@ def get_bboxes_pathcollection(sc, ax):
     #    ax.figure.canvas.draw() # need to draw before the transforms are set.
     transform = sc.get_transform()
     transOffset = sc.get_offset_transform()
-    offsets = sc._offsets
+    offsets = sc.get_offsets()
     paths = sc.get_paths()
     transforms = sc.get_transforms()
+
+    if sc.axes is None and not sc.is_transform_set():
+        if sc._offsets is None:
+            transform = ax.transData
+        else:
+            transOffset = ax.transData
 
     if not transform.is_affine:
         paths = [transform.transform_path_non_affine(p) for p in paths]
@@ -88,16 +94,13 @@ def get_bboxes_pathcollection(sc, ax):
     bboxes = []
 
     if len(paths) and len(offsets):
-        if len(paths) < len(offsets):
-            # for usual scatters you have one path, but several offsets
-            paths = [paths[0]] * len(offsets)
-        if len(transforms) < len(offsets):
-            # often you may have a single scatter size, but several offsets
-            transforms = [transforms[0]] * len(offsets)
-
-        for p, o, t in zip(paths, offsets, transforms):
+        n = max(len(paths), len(offsets))
+        for i in range(n):
+            p = paths[i % len(paths)]
+            o = offsets[i % len(offsets)]
+            t = [transforms[i % len(transforms)]] if len(transforms) else []
             result = get_path_collection_extents(
-                transform.frozen(), [p], [t], [o], transOffset.frozen()
+                transform.frozen(), [p], t, [o], transOffset.frozen()
             )
             bboxes.append(result.transformed(ax.transData.inverted()))
 
@@ -146,6 +149,8 @@ def get_bboxes(objs, r=None, expand=(1, 1), ax=None):
 
 def get_2d_coordinates(objs, ax):
     bboxes = get_bboxes(objs, get_renderer(ax.get_figure()), (1.0, 1.0), ax)
+    if not bboxes:
+        return np.empty((0, 4))
     xs = [
         (ax.convert_xunits(bbox.xmin), ax.convert_yunits(bbox.xmax)) for bbox in bboxes
     ]
