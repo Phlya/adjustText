@@ -499,6 +499,21 @@ def adjust_text(
     ----------
     texts : list
         A list of :obj:`matplotlib.text.Text` objects to adjust.
+        For a pie chart, pass the label texts rather than the entire tuple
+        returned by ``Axes.pie``. With ``autopct``, the percentage texts are
+        returned separately and can stay inside the wedges::
+
+            import matplotlib.pyplot as plt
+            from adjustText import adjust_text
+
+            fig, ax = plt.subplots()
+            wedges, labels, percentages = ax.pie(
+                [48, 49, 2, 1], labels=["A", "B", "C", "D"], autopct="%1.0f%%"
+            )
+            adjust_text(labels, ax=ax)
+
+        Without ``autopct``, unpack only ``wedges, labels``. For multiple
+        subplots, call ``adjust_text`` separately for each axes.
 
     Other Parameters
     ----------------
